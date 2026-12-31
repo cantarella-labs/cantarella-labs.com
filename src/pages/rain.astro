@@ -4,12 +4,13 @@ import Layout from "../layouts/Layout.astro";
 
 // Plots and status.json come from the `data` branch of cantarella-labs/rain-dashboard,
 // put into public/rain/ by the deploy workflow. Without them the page still builds.
-interface Total { hours: number; mm: number | null; error_mm: number | null; complete: boolean }
+interface Total { hours: number; mm: number | null; error_mm: number | null; peak_mm_h?: number | null; complete: boolean }
 interface Weather { label: string; latest: number | null; min: number | null; max: number | null }
 interface Device {
   id: string; name: string; last_reading: string | null; battery_v: number | null;
   totals: Total[]; gaps: number; restarts: number;
   hourly_from: string; hourly_mm: (number | null)[]; weather: Weather[];
+  charts?: { rain: object; weather: object };
 }
 const file = "public/rain/status.json";
 const status: { updated: string; devices: Device[] } | null =
@@ -58,10 +59,12 @@ const wet = (d: Device) =>
                 <dd>
                   <span class="mm">{num(t.mm)}{t.mm !== null && !t.complete && "*"}</span> mm
                   {t.error_mm !== null && <span class="error">± {num(t.error_mm)}</span>}
+                  {t.peak_mm_h != null && <span class="peak">peak {num(t.peak_mm_h)} mm/h</span>}
                 </dd>
               </div>
             ))}
           </dl>
+          <p class="note">Peak is the highest 10-minute rate.</p>
           {d.totals.some((t) => !t.complete) && (
             <p class="note">* Uncertain beyond the ± range: the record does not cover the whole period, or the station restarted.</p>
           )}
@@ -69,11 +72,15 @@ const wet = (d: Device) =>
       )}
       <div class="plots">
         {d.last_reading !== null && (
-          <picture>
-            <source srcset={`/rain/${d.id}-rain-dark.svg?${v}`} media="(prefers-color-scheme: dark)" />
-            <img src={`/rain/${d.id}-rain-light.svg?${v}`} width="520" height="420"
-              alt={`Rain at ${d.name} over 72 hours: hourly bars and the accumulated curve. The values are in the table below.`} />
-          </picture>
+          <div class="chart" data-chart={JSON.stringify(d.charts?.rain ?? null)} tabindex="0" role="group" aria-label="Rain chart: use the arrow keys to read values">
+            <picture>
+              <source srcset={`/rain/${d.id}-rain-dark.svg?${v}`} media="(prefers-color-scheme: dark)" />
+              <img src={`/rain/${d.id}-rain-light.svg?${v}`} width="520" height="420"
+                alt={`Rain at ${d.name} over 72 hours: hourly bars and the accumulated curve. The values are in the table below.`} />
+            </picture>
+            <span class="dot" hidden></span>
+            <output class="tip" hidden></output>
+          </div>
         )}
         <picture>
           <source srcset={`/rain/${d.id}-map-dark.png?${v}`} media="(prefers-color-scheme: dark)" />
@@ -81,11 +88,15 @@ const wet = (d: Device) =>
             alt={`Map with a circle of 1 km radius that contains the station ${d.name}`} />
         </picture>
         {d.last_reading !== null && (
-          <picture>
-            <source srcset={`/rain/${d.id}-weather-dark.svg?${v}`} media="(prefers-color-scheme: dark)" />
-            <img src={`/rain/${d.id}-weather-light.svg?${v}`} width="520" height="620" loading="lazy"
-              alt={`Temperature, humidity, wind speed and pressure at ${d.name} over 72 hours. Latest values and ranges are in the table.`} />
-          </picture>
+          <div class="chart" data-chart={JSON.stringify(d.charts?.weather ?? null)} tabindex="0" role="group" aria-label="Weather chart: use the arrow keys to read values">
+            <picture>
+              <source srcset={`/rain/${d.id}-weather-dark.svg?${v}`} media="(prefers-color-scheme: dark)" />
+              <img src={`/rain/${d.id}-weather-light.svg?${v}`} width="520" height="620" loading="lazy"
+                alt={`Temperature, humidity, wind speed and pressure at ${d.name} over 72 hours. Latest values and ranges are in the table.`} />
+            </picture>
+            <span class="dot" hidden></span>
+            <output class="tip" hidden></output>
+          </div>
         )}
         {d.last_reading !== null && (
           <div class="tables">
@@ -122,6 +133,81 @@ const wet = (d: Device) =>
   )}
 </Layout>
 
+<script>
+  // Values on hover, tap or arrow keys. The plots are images drawn by Julia;
+  // status.json says where each panel is in them, as fractions of the image.
+  interface Panel {
+    label: string; bars: boolean; left: number; top: number; width: number; height: number;
+    ymin: number; ymax: number; points: [number, number | null][];
+  }
+  const clock = (t: number, o: Intl.DateTimeFormatOptions = {}) =>
+    new Date(t * 1000).toLocaleString("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", ...o });
+
+  for (const chart of document.querySelectorAll<HTMLElement>(".chart")) {
+    const data: { from: number; hours: number; panels: Panel[] } = JSON.parse(chart.dataset.chart!);
+    if (!data) continue; // plots from before v0.1.1
+    const dot = chart.querySelector<HTMLElement>(".dot")!;
+    const tip = chart.querySelector<HTMLElement>(".tip")!;
+    let panel = 0;
+    let point = -1;
+    // a bar's time is the start of its hour, its middle is half an hour later
+    const x = (p: Panel, t: number) => (t + (p.bars ? 1800 : 0) - data.from) / 3600 / data.hours;
+
+    const show = () => {
+      const p = data.panels[panel];
+      if (!p.points.length) return hide();
+      const [t, v] = p.points[point];
+      const left = p.left + p.width * x(p, t);
+      const top = p.top + p.height * (1 - ((v ?? p.ymin) - p.ymin) / (p.ymax - p.ymin));
+      const when = clock(t, { day: "numeric", month: "short" }) + (p.bars ? `–${clock(t + 3600)}` : "");
+      tip.textContent = `${v === null ? "no data" : +v.toFixed(2)} · ${p.label} · ${when}`;
+      dot.hidden = tip.hidden = false;
+      dot.style.left = `${left * 100}%`;
+      dot.style.top = `${top * 100}%`;
+      tip.style.top = `${p.top * 100}%`;
+      const room = chart.clientWidth - tip.offsetWidth;
+      tip.style.left = `${Math.max(0, Math.min(room, left * chart.clientWidth - tip.offsetWidth / 2))}px`;
+    };
+    const hide = () => { dot.hidden = tip.hidden = true; };
+    const nearest = (at: number) => {
+      const p = data.panels[panel];
+      point = p.points.reduce((best, [t], i) =>
+        Math.abs(x(p, t) - at) < Math.abs(x(p, p.points[best][0]) - at) ? i : best, 0);
+    };
+
+    const point_at = (e: PointerEvent) => {
+      const box = chart.getBoundingClientRect();
+      const fy = (e.clientY - box.top) / box.height;
+      const off = (p: Panel) => Math.abs(p.top + p.height / 2 - fy);
+      panel = data.panels.reduce((best, p, i) => (off(p) < off(data.panels[best]) ? i : best), 0);
+      const p = data.panels[panel];
+      nearest(((e.clientX - box.left) / box.width - p.left) / p.width);
+      show();
+    };
+    chart.addEventListener("pointermove", point_at);
+    chart.addEventListener("pointerdown", point_at);
+    chart.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hide(); });
+    chart.addEventListener("blur", hide);
+    chart.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") return hide();
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      const other = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (!step && !other) return;
+      e.preventDefault();
+      const last = data.panels[panel].points.length - 1;
+      if (point < 0) point = last; // start at the latest value
+      else if (step) point = Math.max(0, Math.min(last, point + step));
+      else {
+        const old = data.panels[panel];
+        const at = old.points.length ? x(old, old.points[point][0]) : 1;
+        panel = Math.max(0, Math.min(data.panels.length - 1, panel + other!));
+        nearest(at);
+      }
+      show();
+    });
+  }
+</script>
+
 <style>
   .intro, .health, .note { color: var(--muted); }
   .intro { margin-top: 0; }
@@ -132,6 +218,12 @@ const wet = (d: Device) =>
   .totals dd { margin: 0; }
   .mm { font-size: 1.75rem; font-weight: 600; }
   .error { color: var(--muted); font-size: 0.9rem; margin-left: 0.3rem; }
+  .peak { display: block; color: var(--muted); font-size: 0.9rem; }
+  .chart { position: relative; touch-action: pan-y; }
+  .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .dot { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); box-sizing: content-box; translate: -2px -2px; pointer-events: none; }
+  .tip { position: absolute; translate: 0 -100%; padding: 0.15rem 0.5rem; border-radius: 4px; background: var(--ink); color: var(--bg); font-size: 0.8rem; white-space: nowrap; pointer-events: none; }
+  .dot[hidden], .tip[hidden] { display: none; }
   .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.5rem 2rem; margin-top: 1.5rem; align-items: start; }
   .plots img { width: 100%; height: auto; display: block; }
   table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
