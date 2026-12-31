@@ -1,0 +1,144 @@
+---
+import { existsSync, readFileSync } from "node:fs";
+import Layout from "../layouts/Layout.astro";
+
+// Plots and status.json come from the `data` branch of cantarella-labs/rain-dashboard,
+// put into public/rain/ by the deploy workflow. Without them the page still builds.
+interface Total { hours: number; mm: number | null; error_mm: number | null; complete: boolean }
+interface Weather { label: string; latest: number | null; min: number | null; max: number | null }
+interface Device {
+  id: string; name: string; last_reading: string | null; battery_v: number | null;
+  totals: Total[]; gaps: number; restarts: number;
+  hourly_from: string; hourly_mm: (number | null)[]; weather: Weather[];
+}
+const file = "public/rain/status.json";
+const status: { updated: string; devices: Device[] } | null =
+  existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+
+const local = (t: string | number) =>
+  new Date(t).toLocaleString("en-GB", {
+    timeZone: "America/Sao_Paulo", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+const num = (v: number | null, digits = 1) => (v === null ? "–" : v.toFixed(digits));
+// the browser would keep yesterday's plots under the same name
+const v = status ? Date.parse(status.updated) : 0;
+const HOUR = 3600_000;
+const stale = (d: Device) => Date.parse(status!.updated) - Date.parse(d.last_reading!) > 24 * HOUR;
+const wet = (d: Device) =>
+  d.hourly_mm
+    .map((mm, i) => ({ mm, from: Date.parse(d.hourly_from) + i * HOUR }))
+    .filter((h) => h.mm === null || h.mm > 0);
+---
+
+<Layout title="Rain dashboard — Cantarella Labs" description="Rain and weather from our remote stations." noindex>
+  <h1>Rain dashboard</h1>
+  {status ? (
+    <p class="intro">
+      Rain and weather from our remote stations. Updated <time datetime={status.updated}>{local(status.updated)}</time>,
+      then every 12 hours. All times are Brasília time (UTC−3).
+    </p>
+  ) : <p class="intro">No data yet.</p>}
+
+  {status?.devices.map((d) => (
+    <section>
+      <h2>{d.name}</h2>
+      {d.last_reading === null ? <p>No readings received yet.</p> : (
+        <>
+          <p class="health">
+            Last reading <time datetime={d.last_reading}>{local(d.last_reading)}</time>
+            {" · "}battery {num(d.battery_v, 2)} V
+            {" · "}{d.gaps} data {d.gaps === 1 ? "gap" : "gaps"} and {d.restarts} {d.restarts === 1 ? "restart" : "restarts"} in 96 h
+          </p>
+          {stale(d) && <p class="stale"><strong>⚠ No recent data.</strong> Everything below ends at the last reading.</p>}
+          <h3>Accumulated rain</h3>
+          <dl class="totals">
+            {d.totals.map((t) => (
+              <div>
+                <dt>{t.hours} h</dt>
+                <dd>
+                  <span class="mm">{num(t.mm)}{t.mm !== null && !t.complete && "*"}</span> mm
+                  {t.error_mm !== null && <span class="error">± {num(t.error_mm)}</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {d.totals.some((t) => !t.complete) && (
+            <p class="note">* Uncertain beyond the ± range: the record does not cover the whole period, or the station restarted.</p>
+          )}
+        </>
+      )}
+      <div class="plots">
+        {d.last_reading !== null && (
+          <picture>
+            <source srcset={`/rain/${d.id}-rain-dark.svg?${v}`} media="(prefers-color-scheme: dark)" />
+            <img src={`/rain/${d.id}-rain-light.svg?${v}`} width="520" height="420"
+              alt={`Rain at ${d.name} over 72 hours: hourly bars and the accumulated curve. The values are in the table below.`} />
+          </picture>
+        )}
+        <picture>
+          <source srcset={`/rain/${d.id}-map-dark.png?${v}`} media="(prefers-color-scheme: dark)" />
+          <img src={`/rain/${d.id}-map-light.png?${v}`} width="520" height="390"
+            alt={`Map with a circle of 1 km radius that contains the station ${d.name}`} />
+        </picture>
+        {d.last_reading !== null && (
+          <picture>
+            <source srcset={`/rain/${d.id}-weather-dark.svg?${v}`} media="(prefers-color-scheme: dark)" />
+            <img src={`/rain/${d.id}-weather-light.svg?${v}`} width="520" height="620" loading="lazy"
+              alt={`Temperature, humidity, wind speed and pressure at ${d.name} over 72 hours. Latest values and ranges are in the table.`} />
+          </picture>
+        )}
+        {d.last_reading !== null && (
+          <div class="tables">
+            <table>
+              <caption>Weather, last 24 h</caption>
+              <thead><tr><th scope="col"></th><th scope="col">Latest</th><th scope="col">Min</th><th scope="col">Max</th></tr></thead>
+              <tbody>
+                {d.weather.map((w) => (
+                  <tr><th scope="row">{w.label}</th><td>{num(w.latest)}</td><td>{num(w.min)}</td><td>{num(w.max)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            <details>
+              <summary>Hours with rain or missing data</summary>
+              {wet(d).length === 0 ? <p>None in 72 h.</p> : (
+                <table>
+                  <thead><tr><th scope="col">Hour starting</th><th scope="col">Rain (mm)</th></tr></thead>
+                  <tbody>
+                    {wet(d).map((h) => <tr><th scope="row">{local(h.from)}</th><td>{h.mm === null ? "no data" : num(h.mm, 2)}</td></tr>)}
+                  </tbody>
+                </table>
+              )}
+            </details>
+          </div>
+        )}
+      </div>
+    </section>
+  ))}
+  {status && (
+    <p class="note">
+      Grey bands are missing data, not dry hours. Positions are approximate on purpose.
+      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+    </p>
+  )}
+</Layout>
+
+<style>
+  .intro, .health, .note { color: var(--muted); }
+  .intro { margin-top: 0; }
+  .note { font-size: 0.9rem; }
+  .stale { border-left: 4px solid #dc3c3d; padding-left: 0.8rem; }
+  .totals { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; margin: 0; }
+  .totals dt { color: var(--muted); font-size: 0.9rem; }
+  .totals dd { margin: 0; }
+  .mm { font-size: 1.75rem; font-weight: 600; }
+  .error { color: var(--muted); font-size: 0.9rem; margin-left: 0.3rem; }
+  .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.5rem 2rem; margin-top: 1.5rem; align-items: start; }
+  .plots img { width: 100%; height: auto; display: block; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+  caption { text-align: left; padding-bottom: 0.4rem; }
+  th, td { padding: 0.35rem 0.5rem 0.35rem 0; text-align: right; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  th { font-weight: 400; color: var(--muted); }
+  th:first-child { text-align: left; }
+  details { margin-top: 1.5rem; }
+  summary { cursor: pointer; color: var(--accent); }
+</style>
