@@ -3,6 +3,10 @@ on:
   # Trigger the workflow every time you push to the `main` branch
   push:
     branches: [main]
+  # Pick up new rain dashboard plots, 30 min after the server's timer. GitHub
+  # turns schedules off after 60 days without a commit; enable it again in Actions.
+  schedule:
+    - cron: '30 9,21 * * *'
   # Allows you to run this workflow manually from the Actions tab on GitHub.
   workflow_dispatch:
 
@@ -18,6 +22,12 @@ jobs:
     steps:
       - name: Checkout your repository using git
         uses: actions/checkout@v6
+      - name: Get the rain dashboard plots
+        # the rest of the site must still deploy without them
+        continue-on-error: true
+        run: |
+          git clone --depth 1 --branch data https://github.com/cantarella-labs/rain-dashboard public/rain
+          rm -rf public/rain/.git
       - name: Install, build, and upload your site
         uses: withastro/action@v6
 
