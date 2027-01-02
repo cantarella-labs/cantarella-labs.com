@@ -30,4 +30,10 @@ const caseStudies = defineCollection({
   }),
 });
 
-export const collections = { blog, caseStudies };
+// Names and texts for the rain dashboard; the file name is the station's id in status.json
+const stations = defineCollection({
+  loader: glob({ pattern: '*.md', base: './src/rain/stations' }),
+  schema: z.object({ name: z.string() }),
+});
+
+export const collections = { blog, caseStudies, stations };
