@@ -9,21 +9,22 @@ blurb: >-
   make dense, remote rain-gauge networks affordable.
 facts:
   - label: Status
-    value: In development
+    value: Prototypes released
   - label: Standard
     value: 3GPP NTN · NB-IoT
   - label: Target
     value: Landslide early warning
 ---
 
-<p class="eyebrow">Case study · Field instrumentation · In development</p>
+<p class="eyebrow">Case study · Field instrumentation · First Prototypes!</p>
 
 # Measuring the rain that models miss — anywhere
 
-Extreme rainfall events are often missed by even the most advanced
-numerical models — the only way to catch them is to measure on site.
-Worse, the rain that matters tends to fall far from any connectivity,
-so getting the data out is the hard part.
+Extreme rainfall events are often poorly measured. Localized rainfall tends to be missed by forecasts and remote sensing products and rain gauges are crucial for proper measurement. Importantly, event-inducing rain may fall where network coverage is absent. We fix that by placing rain-gauges with affordable satellite connectivity, able to transmit data during rainfall and give alerts for decision-making.
+
+## Check our current test stations
+
+[See live rain and weather data from our test stations &rarr;](/rain/)
 
 <figure class="figure--dark">
   <img
@@ -55,12 +56,11 @@ so getting the data out is the hard part.
   </figcaption>
 </figure>
 
-I am developing the next generation of modems for environmental
+We are developing the next generation of modems for environmental
 applications, built on the new 3GPP NTN standard — NB-IoT via
 satellite. It slashes the hardware requirements and cost of satellite
-communication, making it viable to deploy rain gauges and other sensors
-far beyond cell coverage — and to build the dense monitoring networks
-that landslide early warning needs.
+communication, making it viable to deploy rain gauges and to build the dense monitoring networks
+that would be cost prohibitive otherwise.
 
 <figure>
   <img
