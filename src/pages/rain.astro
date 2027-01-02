@@ -1,7 +1,11 @@
 ---
 import { existsSync, readFileSync } from "node:fs";
+import { getEntry, render } from "astro:content";
 import Layout from "../layouts/Layout.astro";
+import World from "../assets/world.svg";
+import { Content as Intro, frontmatter as page } from "../rain/page.md";
 
+// The words are in src/rain/: page.md for this page, stations/<id>.md for each station.
 // Plots and status.json come from the `data` branch of cantarella-labs/rain-dashboard,
 // put into public/rain/ by the deploy workflow. Without them the page still builds.
 interface Total { hours: number; mm: number | null; error_mm: number | null; peak_mm_h?: number | null; complete: boolean }
@@ -12,7 +16,7 @@ interface RainEvent {
   chart: { panels: { points: [number, number | null][] }[] };
 }
 interface Device {
-  id: string; name: string; last_reading: string | null; battery_v: number | null;
+  id: string; name: string; lat: number; lon: number; last_reading: string | null; battery_v: number | null;
   totals: Total[]; gaps: number; restarts: number;
   hourly_from: string; hourly_mm: (number | null)[]; weather: Weather[];
   events?: RainEvent[];
@@ -21,6 +25,13 @@ interface Device {
 const file = "public/rain/status.json";
 const status: { updated: string; devices: Device[] } | null =
   existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+
+const devices = await Promise.all((status?.devices ?? []).map(async (d) => {
+  const text = await getEntry("stations", d.id);
+  return { ...d, name: text?.data.name ?? d.name, About: text && (await render(text)).Content };
+}));
+// world.svg is equirectangular: longitude -180 to 180, latitude 84 to -57
+const pin = (d: Device) => `left: ${(d.lon + 180) / 3.6}%; top: ${(84 - d.lat) / 1.41}%`;
 
 const local = (t: string | number) =>
   new Date(t).toLocaleString("en-GB", {
@@ -44,18 +55,33 @@ const wet = (d: Device) =>
     .filter((h) => h.mm === null || h.mm > 0);
 ---
 
-<Layout title="Rain dashboard — Cantarella Labs" description="Rain and weather from our remote stations." noindex>
-  <h1>Rain dashboard</h1>
+<Layout title={`${page.title} — Cantarella Labs`} description={page.description} noindex>
+  <h1>{page.title}</h1>
+  <div class="intro"><Intro /></div>
   {status ? (
-    <p class="intro">
-      Rain and weather from our remote stations. Updated <time datetime={status.updated}>{local(status.updated)}</time>,
+    <p class="note">
+      Updated <time datetime={status.updated}>{local(status.updated)}</time>,
       then every 12 hours. All times are Brasília time (UTC−3).
     </p>
-  ) : <p class="intro">No data yet.</p>}
+  ) : <p class="note">No data yet.</p>}
 
-  {status?.devices.map((d) => (
-    <section>
+  {devices.length > 0 && (
+    <nav class="picker" aria-label="Stations">
+      <div class="world">
+        <World aria-hidden="true" />
+        {/* the list below has the same links, so the pins stay out of the tab order */}
+        {devices.map((d) => <a class="pin" href={`#${d.id}`} style={pin(d)} title={d.name} tabindex="-1" aria-hidden="true"></a>)}
+      </div>
+      <ul>
+        {devices.map((d) => <li><a class="chip" href={`#${d.id}`}>{d.name}</a></li>)}
+      </ul>
+    </nav>
+  )}
+
+  {devices.map((d) => (
+    <section class="station" id={d.id}>
       <h2>{d.name}</h2>
+      {d.About && <d.About />}
       {d.last_reading === null ? <p>No readings received yet.</p> : (
         <>
           <p class="health">
@@ -180,13 +206,22 @@ const wet = (d: Device) =>
   ))}
   {status && (
     <p class="note">
-      Grey bands are missing data, not dry hours. Positions are approximate on purpose.
+      {page.footnote}
       Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
     </p>
   )}
 </Layout>
 
 <script>
+  // CSS shows the station in the URL's #id, or the first one; this only marks its links.
+  const mark = () => {
+    const shown = document.querySelector(".station:target") ?? document.querySelector(".station");
+    for (const a of document.querySelectorAll<HTMLAnchorElement>(".picker a"))
+      a.setAttribute("aria-current", String(a.hash === `#${shown?.id}`));
+  };
+  addEventListener("hashchange", mark);
+  mark();
+
   // Values on hover, tap or arrow keys. The plots are images drawn by Julia;
   // status.json says where each panel is in them, as fractions of the image.
   interface Panel {
@@ -267,8 +302,20 @@ const wet = (d: Device) =>
 </script>
 
 <style>
+  .station:not(:target) { display: none; }
+  :global(main:not(:has(.station:target))) .station:nth-child(1 of .station) { display: block; }
+  .station { scroll-margin-top: 1rem; }
+  .picker { display: block; margin-top: 1.5rem; }
+  .world { position: relative; max-width: 52rem; color: color-mix(in srgb, var(--muted) 35%, var(--bg)); }
+  .world svg { display: block; width: 100%; height: auto; }
+  .pin { position: absolute; width: 28px; height: 28px; margin: -14px; display: grid; place-items: center; }
+  .pin::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 3px solid var(--accent); }
+  .pin:hover::before, .pin[aria-current="true"]::before { background: var(--accent); }
+  .pin[aria-current="true"] { z-index: 1; }
+  .picker ul { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+  .picker .chip[aria-current="true"] { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
   .intro, .health, .note { color: var(--muted); }
-  .intro { margin-top: 0; }
+  .intro :global(p) { margin-top: 0; }
   .note { font-size: 0.9rem; }
   .stale { border-left: 4px solid #dc3c3d; padding-left: 0.8rem; }
   .totals { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; margin: 0; }
