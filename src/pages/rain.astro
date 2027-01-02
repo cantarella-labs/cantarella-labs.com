@@ -35,12 +35,12 @@ const pin = (d: Device) => `left: ${(d.lon + 180) / 3.6}%; top: ${(84 - d.lat) /
 
 const local = (t: string | number) =>
   new Date(t).toLocaleString("en-GB", {
-    timeZone: "America/Sao_Paulo", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 const time = (t: string | number) =>
-  new Date(t).toLocaleTimeString("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+  new Date(t).toLocaleTimeString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" });
 const day = (t: string) =>
-  new Date(t).toLocaleDateString("en-GB", { timeZone: "America/Sao_Paulo", day: "numeric", month: "short" });
+  new Date(t).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 // "1 Jan, 16:00–17:10", with the second date only if it is another day
 const span = (e: RainEvent) =>
   `${day(e.start)}, ${time(e.start)}–${day(e.stop) === day(e.start) ? "" : `${day(e.stop)}, `}${time(e.stop)}`;
@@ -61,7 +61,7 @@ const wet = (d: Device) =>
   {status ? (
     <p class="note">
       Updated <time datetime={status.updated}>{local(status.updated)}</time>,
-      then every 12 hours. All times are Brasília time (UTC−3).
+      then every 12 hours. All times are UTC.
     </p>
   ) : <p class="note">No data yet.</p>}
 
@@ -232,7 +232,7 @@ const wet = (d: Device) =>
   }
   const width = (p: Panel) => p.step ?? (p.bars ? 3600 : 0);
   const clock = (t: number, o: Intl.DateTimeFormatOptions = {}) =>
-    new Date(t * 1000).toLocaleString("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", ...o });
+    new Date(t * 1000).toLocaleString("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", ...o });
 
   for (const chart of document.querySelectorAll<HTMLElement>(".chart")) {
     const data: { from: number; hours: number; panels: Panel[] } = JSON.parse(chart.dataset.chart!);

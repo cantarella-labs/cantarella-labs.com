@@ -1,7 +1,11 @@
 ---
-title: Rain dashboard
+title: Satellite connectivity test devices
 description: Rain and weather from our remote stations.
-footnote: Grey bands are missing data, not dry hours. Positions are approximate on purpose.
+footnote:
 ---
 
-Rain and weather from our remote stations. Choose a station on the map or in the list.
+We are bringing affordable satellite connectivity to environmental sensors. The custom made devices have been optimized to save data transfer and securely connect to IoT satellite remote services.
+
+Check the current test stations deployed by us. More devices coming up soon in Brazil and Europe.
+
+
